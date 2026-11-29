@@ -1,0 +1,86 @@
+services:
+  chroma:
+    image: chromadb/chroma:0.6.3
+    environment:
+      IS_PERSISTENT: "TRUE"
+      ANONYMIZED_TELEMETRY: "FALSE"
+      PERSIST_DIRECTORY: /chroma/chroma
+    volumes:
+      - ./storage/chroma:/chroma/chroma
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:latest
+    volumes:
+      - ollama_data:/root/.ollama
+    environment:
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_MAX_LOADED_MODELS: "1"
+    restart: unless-stopped
+
+  api:
+    image: ${ECR_IMAGE_URI:?Set ECR_IMAGE_URI in .env}
+    command: uvicorn src.api:app --host 0.0.0.0 --port 8000
+    environment:
+      CHROMA_HOST: chroma
+      CHROMA_PORT: "8000"
+      OLLAMA_HOST: http://ollama:11434
+      LLM_MODEL: ${LLM_MODEL:-qwen3:4b}
+      AWS_REGION: ${AWS_REGION}
+      S3_BUCKET_NAME: ${S3_BUCKET_NAME}
+      S3_RAW_PREFIX: raw/
+      TESSERACT_CMD: /usr/bin/tesseract
+      RAW_DATA_DIR: /app/data/raw
+    volumes:
+      - ./data/raw:/app/data/raw
+      - ./storage/bm25:/app/storage/bm25
+      - ./data/evaluation/exports:/app/data/evaluation/exports
+      - ./logs:/app/logs
+      - huggingface_cache:/root/.cache/huggingface
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      - chroma
+      - ollama
+    restart: unless-stopped
+
+  dashboard:
+    image: ${ECR_IMAGE_URI:?Set ECR_IMAGE_URI in .env}
+    command: streamlit run src/dashboard.py --server.address 0.0.0.0 --server.port 8501 --server.headless true
+    environment:
+      RAG_API_URL: http://api:8000
+    ports:
+      - "8501:8501"
+    depends_on:
+      - api
+    restart: unless-stopped
+
+  indexer:
+    image: ${ECR_IMAGE_URI:?Set ECR_IMAGE_URI in .env}
+    profiles:
+      - tools
+    command: python scripts/index_s3_documents.py
+    environment:
+      CHROMA_HOST: chroma
+      CHROMA_PORT: "8000"
+      OLLAMA_HOST: http://ollama:11434
+      LLM_MODEL: ${LLM_MODEL:-qwen3:4b}
+      AWS_REGION: ${AWS_REGION}
+      S3_BUCKET_NAME: ${S3_BUCKET_NAME}
+      S3_RAW_PREFIX: raw/
+      TESSERACT_CMD: /usr/bin/tesseract
+      RAW_DATA_DIR: /app/data/raw
+    volumes:
+      - ./data/raw:/app/data/raw
+      - ./storage/bm25:/app/storage/bm25
+      - ./data/evaluation/exports:/app/data/evaluation/exports
+      - ./logs:/app/logs
+      - huggingface_cache:/root/.cache/huggingface
+    depends_on:
+      - chroma
+      - ollama
+    restart: "no"
+
+volumes:
+  ollama_data:
+  huggingface_cache:
