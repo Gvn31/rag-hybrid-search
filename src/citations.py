@@ -596,7 +596,12 @@ def calculate_confidence_components(
             raise ValueError("Verification results must be a list")
 
         if not retrieved_chunks:
-            return 0.0
+            return {
+                "retrieval_relevance": 0.0,
+                "citation_coverage": 0.0,
+                "answer_completeness": None,
+                "composite": 0.0,
+            }
 
         rerank_scores = [
             chunk.get("rerank_score")
@@ -912,3 +917,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
