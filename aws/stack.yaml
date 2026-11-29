@@ -1,0 +1,328 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: EC2, ECR, and private S3 infrastructure for the Hybrid RAG project.
+
+Parameters:
+  DeployCompute:
+    Type: String
+    AllowedValues: ["true", "false"]
+    Default: "false"
+    Description: Keep false for the first run; set true only after the image is pushed to ECR.
+  DashboardAccessCidr:
+    Type: String
+    Default: ""
+    Description: Your public IP in CIDR format, for example 203.0.113.10/32. Leave empty to keep the dashboard private.
+  InstanceType:
+    Type: String
+    Default: t3.large
+    AllowedValues: [t3.large, t3a.large, t3.xlarge]
+  ImageTag:
+    Type: String
+    Default: phase5-v1
+  UbuntuAmiId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id
+
+Conditions:
+  CreateCompute: !Equals [!Ref DeployCompute, "true"]
+  AllowDashboard: !Not [!Equals [!Ref DashboardAccessCidr, ""]]
+
+Resources:
+  RagImageRepository:
+    Type: AWS::ECR::Repository
+    DeletionPolicy: Retain
+    Properties:
+      RepositoryName: rag-hybrid-search
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      ImageTagMutability: MUTABLE
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {
+            "rules": [
+              {
+                "rulePriority": 1,
+                "description": "Keep the newest 5 images",
+                "selection": {
+                  "tagStatus": "any",
+                  "countType": "imageCountMoreThan",
+                  "countNumber": 5
+                },
+                "action": {"type": "expire"}
+              }
+            ]
+          }
+
+  RagDocumentsBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      VersioningConfiguration:
+        Status: Enabled
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireOldDocumentVersions
+            Status: Enabled
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 30
+
+  RagVpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.42.0.0/16
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags:
+        - Key: Name
+          Value: rag-hybrid-vpc
+
+  RagPublicSubnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref RagVpc
+      CidrBlock: 10.42.1.0/24
+      MapPublicIpOnLaunch: true
+      Tags:
+        - Key: Name
+          Value: rag-hybrid-public
+
+  RagInternetGateway:
+    Type: AWS::EC2::InternetGateway
+
+  RagInternetGatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref RagVpc
+      InternetGatewayId: !Ref RagInternetGateway
+
+  RagRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref RagVpc
+
+  RagDefaultRoute:
+    Type: AWS::EC2::Route
+    DependsOn: RagInternetGatewayAttachment
+    Properties:
+      RouteTableId: !Ref RagRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref RagInternetGateway
+
+  RagSubnetRouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref RagPublicSubnet
+      RouteTableId: !Ref RagRouteTable
+
+  RagSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Allow dashboard access only from the specified client IP.
+      VpcId: !Ref RagVpc
+      SecurityGroupEgress:
+        - IpProtocol: -1
+          CidrIp: 0.0.0.0/0
+
+  DashboardIngress:
+    Type: AWS::EC2::SecurityGroupIngress
+    Condition: AllowDashboard
+    Properties:
+      GroupId: !Ref RagSecurityGroup
+      IpProtocol: tcp
+      FromPort: 8501
+      ToPort: 8501
+      CidrIp: !Ref DashboardAccessCidr
+      Description: Streamlit dashboard from the user's IP.
+
+  RagInstanceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ec2.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+      Policies:
+        - PolicyName: RagDocumentsBucketAccess
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt RagDocumentsBucket.Arn
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                Resource: !Sub "${RagDocumentsBucket.Arn}/*"
+
+  RagInstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles:
+        - !Ref RagInstanceRole
+
+  RagBuildRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: codebuild.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: BuildRagImage
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogGroup
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: "*"
+              - Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: "*"
+              - Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:CompleteLayerUpload
+                  - ecr:DescribeRepositories
+                  - ecr:InitiateLayerUpload
+                  - ecr:PutImage
+                  - ecr:UploadLayerPart
+                Resource: !GetAtt RagImageRepository.Arn
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub "${RagDocumentsBucket.Arn}/build/source.zip"
+
+  RagBuildProject:
+    Type: AWS::CodeBuild::Project
+    Properties:
+      Name: !Sub "${AWS::StackName}-rag-image"
+      ServiceRole: !GetAtt RagBuildRole.Arn
+      Description: Build and push the RAG application image to ECR.
+      Source:
+        Type: S3
+        Location: !Sub "${RagDocumentsBucket}/build/source.zip"
+        BuildSpec: !Sub |
+          version: 0.2
+          phases:
+            pre_build:
+              commands:
+                - ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+                - ECR_URI=$ACCOUNT_ID.dkr.ecr.$AWS_DEFAULT_REGION.amazonaws.com/rag-hybrid-search
+                - aws ecr get-login-password --region $AWS_DEFAULT_REGION | docker login --username AWS --password-stdin $ECR_URI
+            build:
+              commands:
+                - docker build -t "$ECR_URI:$IMAGE_TAG" .
+                - docker push "$ECR_URI:$IMAGE_TAG"
+      Artifacts:
+        Type: NO_ARTIFACTS
+      Environment:
+        Type: LINUX_CONTAINER
+        ComputeType: BUILD_GENERAL1_MEDIUM
+        Image: aws/codebuild/standard:7.0
+        PrivilegedMode: true
+        EnvironmentVariables:
+          - Name: IMAGE_TAG
+            Value: phase5-v1
+            Type: PLAINTEXT
+      LogsConfig:
+        CloudWatchLogs:
+          Status: ENABLED
+          GroupName: !Sub "/aws/codebuild/${AWS::StackName}-rag-image"
+          StreamName: build
+
+  RagInstance:
+    Type: AWS::EC2::Instance
+    Condition: CreateCompute
+    DependsOn:
+      - RagDefaultRoute
+    Properties:
+      ImageId: !Ref UbuntuAmiId
+      InstanceType: !Ref InstanceType
+      CreditSpecification:
+        CpuCredits: standard
+      IamInstanceProfile: !Ref RagInstanceProfile
+      SubnetId: !Ref RagPublicSubnet
+      SecurityGroupIds:
+        - !Ref RagSecurityGroup
+      MetadataOptions:
+        HttpTokens: required
+        HttpPutResponseHopLimit: 2
+      BlockDeviceMappings:
+        - DeviceName: /dev/sda1
+          Ebs:
+            VolumeSize: 80
+            VolumeType: gp3
+            Encrypted: true
+            DeleteOnTermination: true
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          set -euxo pipefail
+          exec > >(tee /var/log/rag-bootstrap.log | logger -t rag-bootstrap -s 2>/dev/console) 2>&1
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y docker.io docker-compose-v2 awscli
+          systemctl enable --now docker
+          mkdir -p /opt/rag/data/raw /opt/rag/storage/chroma /opt/rag/storage/bm25 /opt/rag/data/evaluation/exports /opt/rag/logs
+          aws s3 cp s3://${RagDocumentsBucket}/deploy/docker-compose.aws.yml /opt/rag/docker-compose.yml --region ${AWS::Region}
+          cat > /opt/rag/.env <<'ENVVARS'
+          AWS_REGION=${AWS::Region}
+          S3_BUCKET_NAME=${RagDocumentsBucket}
+          ECR_IMAGE_URI=${RagImageRepository.RepositoryUri}:${ImageTag}
+          LLM_MODEL=qwen3:4b
+          ENVVARS
+          cd /opt/rag
+          aws ecr get-login-password --region ${AWS::Region} | docker login --username AWS --password-stdin ${RagImageRepository.RepositoryUri}
+          docker compose pull
+          docker compose up -d chroma ollama
+          for attempt in $(seq 1 90); do
+            if docker compose exec -T ollama ollama list >/dev/null 2>&1; then break; fi
+            sleep 5
+          done
+          docker compose exec -T ollama ollama pull qwen3:4b
+          docker compose up -d api dashboard
+          docker image prune -f
+          touch /opt/rag/bootstrap-complete
+      Tags:
+        - Key: Name
+          Value: rag-hybrid-search
+        - Key: Project
+          Value: rag-hybrid-search
+
+Outputs:
+  EcrRepositoryUri:
+    Description: Private ECR image repository.
+    Value: !GetAtt RagImageRepository.RepositoryUri
+  S3BucketName:
+    Description: Private bucket for source documents and deployment compose file.
+    Value: !Ref RagDocumentsBucket
+  CodeBuildProjectName:
+    Description: AWS CodeBuild project that creates and pushes the container image.
+    Value: !Ref RagBuildProject
+  DashboardUrl:
+    Condition: CreateCompute
+    Description: Open this URL after the EC2 bootstrap completes.
+    Value: !Sub "http://${RagInstance.PublicDnsName}:8501"
+  InstanceId:
+    Condition: CreateCompute
+    Value: !Ref RagInstance
