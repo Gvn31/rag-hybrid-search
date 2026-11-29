@@ -59,7 +59,7 @@ services:
     image: ${ECR_IMAGE_URI:?Set ECR_IMAGE_URI in .env}
     profiles:
       - tools
-    command: python scripts/index_s3_documents.py
+    command: python src/index_s3_documents.py
     environment:
       CHROMA_HOST: chroma
       CHROMA_PORT: "8000"
