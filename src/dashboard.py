@@ -1,0 +1,140 @@
+import os
+
+import requests
+import streamlit as st
+
+
+API_URL = os.getenv("RAG_API_URL", "http://localhost:8000").rstrip("/")
+TIMEOUT = 300
+
+st.set_page_config(page_title="Hybrid RAG", page_icon="🔎", layout="wide")
+st.title("Hybrid RAG Document Assistant")
+st.caption("Ask questions over your indexed documents, inspect sources, and compare retrieval methods.")
+
+
+def request_json(method, endpoint, **kwargs):
+    try:
+        response = requests.request(
+            method,
+            f"{API_URL}{endpoint}",
+            timeout=TIMEOUT,
+            **kwargs,
+        )
+        response.raise_for_status()
+        return response.json()
+    except requests.RequestException as exc:
+        detail = getattr(getattr(exc, "response", None), "text", "")
+        st.error(f"API request failed: {detail or exc}")
+        return None
+
+
+ask_tab, compare_tab, documents_tab, upload_tab = st.tabs(
+    ["Ask", "Compare retrieval", "Documents", "Upload"]
+)
+
+with ask_tab:
+    question = st.text_area("Question", height=100, key="ask_question")
+    if st.button("Ask", type="primary", key="ask_button", disabled=not question.strip()):
+        with st.spinner("Searching documents and generating a cited answer..."):
+            result = request_json("POST", "/v1/ask", json={"query": question})
+        if result:
+            st.session_state.pop("selected_citation_chunk_id", None)
+            st.markdown(result.get("answer", ""))
+            confidence = result.get("confidence_score")
+            if confidence is not None:
+                st.metric("Confidence", f"{float(confidence):.1%}")
+            st.caption(
+                f"Citation accuracy: {result.get('citation_accuracy', 'N/A')} · "
+                f"Answer completeness: {result.get('answer_completeness', 'N/A')} · "
+                f"Supported: {result.get('is_supported', 'N/A')}"
+            )
+            sources = result.get("sources", [])
+            citations = result.get("citations", [])
+            if citations:
+                st.subheader("Citations")
+                citation_cols = st.columns(min(4, len(citations)))
+                for index, citation in enumerate(citations):
+                    source = citation.get("source") or "Source"
+                    chunk_id = citation.get("chunk_id", "")
+                    if citation_cols[index % len(citation_cols)].button(
+                        f"[{index + 1}] {source}",
+                        key=f"citation-{index}-{chunk_id}",
+                    ):
+                        st.session_state["selected_citation_chunk_id"] = chunk_id
+            if sources:
+                st.subheader("Retrieved source chunks")
+                for index, source in enumerate(sources, start=1):
+                    metadata = source.get("metadata") or {}
+                    title = metadata.get("source", "Source")
+                    page = metadata.get("page_number") or metadata.get("slide_number")
+                    suffix = f" · page/slide {page}" if page else ""
+                    with st.expander(f"[{index}] {title}{suffix}"):
+                        st.write(source.get("text") or "Text unavailable in the BM25 index.")
+                        st.caption(f"Chunk: {source.get('chunk_id', 'unknown')}")
+            selected_id = st.session_state.get("selected_citation_chunk_id")
+            selected_source = next(
+                (item for item in sources if item.get("chunk_id") == selected_id),
+                None,
+            )
+            if selected_source:
+                st.info(
+                    f"Citation source: {selected_source.get('metadata', {}).get('source', 'Source')}"
+                )
+                st.write(selected_source.get("text") or "Source text unavailable.")
+
+with compare_tab:
+    comparison_question = st.text_area("Question to compare", height=100, key="compare_question")
+    if st.button(
+        "Compare hybrid and dense search",
+        key="compare_button",
+        disabled=not comparison_question.strip(),
+    ):
+        with st.spinner("Running both retrieval methods..."):
+            result = request_json(
+                "POST",
+                "/v1/compare",
+                json={"query": comparison_question},
+            )
+        if result:
+            hybrid_col, dense_col = st.columns(2)
+            for column, label, chunks in (
+                (hybrid_col, "Hybrid search", result.get("hybrid", [])),
+                (dense_col, "Dense-only search", result.get("dense_only", [])),
+            ):
+                with column:
+                    st.subheader(label)
+                    if not chunks:
+                        st.info("No chunks retrieved.")
+                    for index, chunk in enumerate(chunks, start=1):
+                        metadata = chunk.get("metadata") or {}
+                        with st.expander(
+                            f"{index}. {metadata.get('source', 'Source')} · "
+                            f"{chunk.get('id', '')}"
+                        ):
+                            st.write(chunk.get("text", ""))
+                            st.caption(f"Retrieval score: {chunk.get('score')}")
+
+with documents_tab:
+    if st.button("Refresh document list"):
+        result = request_json("GET", "/v1/documents")
+        if result:
+            st.write(f"Indexed documents: {result.get('document_count', 0)}")
+            st.dataframe(result.get("documents", []), use_container_width=True)
+    else:
+        st.caption("Select Refresh document list to view indexed sources and chunk counts.")
+
+with upload_tab:
+    uploaded = st.file_uploader(
+        "Choose a document",
+        type=["pdf", "txt", "docx", "html", "md", "pptx"],
+    )
+    if uploaded and st.button("Upload and index", type="primary"):
+        with st.spinner("Saving, extracting, chunking, embedding, and indexing..."):
+            result = request_json(
+                "POST",
+                "/v1/ingest",
+                files={"file": (uploaded.name, uploaded.getvalue(), uploaded.type)},
+            )
+        if result:
+            st.success(f"Indexed {result['filename']}")
+            st.json(result.get("result", {}))
