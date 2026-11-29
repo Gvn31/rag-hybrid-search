@@ -1,6 +1,7 @@
 
 import json
 import math
+import os
 from pathlib import Path
 
 import chromadb
@@ -18,11 +19,19 @@ COLLECTION_NAME = "rag_documents"
 # Initialize persistent ChromaDB storage
 def initialize_vector_store():
     try:
-        CHROMA_DIR.mkdir(parents=True, exist_ok=True)
+        chroma_host = os.getenv("CHROMA_HOST")
+        chroma_port = int(os.getenv("CHROMA_PORT", "8000"))
 
-        client = chromadb.PersistentClient(
-            path=str(CHROMA_DIR)
-        )
+        if chroma_host:
+            client = chromadb.HttpClient(
+                host=chroma_host,
+                port=chroma_port
+            )
+        else:
+            CHROMA_DIR.mkdir(parents=True, exist_ok=True)
+            client = chromadb.PersistentClient(
+                path=str(CHROMA_DIR)
+            )
 
         collection = client.get_or_create_collection(
             name=COLLECTION_NAME,
@@ -541,3 +550,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
