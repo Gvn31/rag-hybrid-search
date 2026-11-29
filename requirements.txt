@@ -60,3 +60,5 @@ jupyterlab==4.3.5
 
 # AWS SDK
 boto3==1.36.26
+
+pyarrow==19.0.1
