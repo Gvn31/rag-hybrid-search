@@ -80,7 +80,7 @@ services:
       - ./aws/grafana-dashboard-provider.yml:/etc/grafana/provisioning/dashboards/provider.yml:ro
       - ./aws/rag-admin-overview.json:/var/lib/grafana/dashboards/rag-admin-overview.json:ro
     ports:
-      - "127.0.0.1:3000:3000"
+      - "3000:3000"
     depends_on:
       - prometheus
     restart: unless-stopped
