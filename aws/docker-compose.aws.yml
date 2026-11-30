@@ -69,7 +69,7 @@ services:
     restart: unless-stopped
 
   grafana:
-    image: grafana/grafana-oss:13.3.0
+    image:  grafana/grafana:13.2.7
     environment:
       GF_SECURITY_ADMIN_USER: admin
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
