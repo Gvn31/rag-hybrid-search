@@ -1,7 +1,9 @@
 import os
+import time
 from pathlib import Path
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Request, Response, UploadFile
+from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 from pydantic import BaseModel, Field
 import boto3
 
@@ -32,6 +34,22 @@ app = FastAPI(
     description="Ask questions over indexed documents and manage the document corpus.",
 )
 
+API_REQUESTS = Counter(
+    "rag_http_requests_total",
+    "Total HTTP requests handled by the RAG API.",
+    ("method", "route", "status_code"),
+)
+API_REQUEST_DURATION = Histogram(
+    "rag_http_request_duration_seconds",
+    "HTTP request duration in seconds.",
+    ("method", "route"),
+    buckets=(0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300),
+)
+ANSWER_CONFIDENCE = Histogram(
+    "rag_answer_confidence_score",
+    "Confidence scores returned by successful answer requests.",
+    buckets=(0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1),
+)
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 RAW_DATA_DIR = Path(os.getenv("RAW_DATA_DIR", PROJECT_ROOT / "data" / "raw"))
 MAX_UPLOAD_BYTES = int(os.getenv("MAX_UPLOAD_BYTES", str(50 * 1024 * 1024)))
@@ -74,6 +92,30 @@ def _records_by_chunk_id():
     return lookup
 
 
+@app.get("/metrics", include_in_schema=False)
+def metrics():
+    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+
+@app.middleware("http")
+async def record_api_metrics(request: Request, call_next):
+    if request.url.path == "/metrics":
+        return await call_next(request)
+
+    started = time.perf_counter()
+    status_code = 500
+    try:
+        response = await call_next(request)
+        status_code = response.status_code
+        return response
+    finally:
+        route = request.scope.get("route")
+        route_name = getattr(route, "path", "unmatched")
+        API_REQUESTS.labels(request.method, route_name, str(status_code)).inc()
+        API_REQUEST_DURATION.labels(request.method, route_name).observe(
+            time.perf_counter() - started
+        )
+
 @app.get("/health")
 def health():
     try:
@@ -101,6 +143,9 @@ def ask(request: AskRequest):
             item["text"] = record.get("text", "") if record else ""
             sources.append(item)
         result["sources"] = sources
+        confidence = result.get("confidence_score")
+        if isinstance(confidence, (int, float)) and 0 <= confidence <= 1:
+            ANSWER_CONFIDENCE.observe(float(confidence))
         return result
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
@@ -219,3 +264,6 @@ def compare(request: CompareRequest):
         }
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+
