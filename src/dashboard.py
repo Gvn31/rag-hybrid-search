@@ -28,11 +28,29 @@ def request_json(method, endpoint, **kwargs):
         return None
 
 
-ask_tab, compare_tab, documents_tab, upload_tab = st.tabs(
-    ["Ask", "Compare retrieval", "Documents", "Upload"]
+ask_tab, compare_tab, documents_tab = st.tabs(
+    ["Ask", "Compare retrieval", "Documents"]
 )
 
 with ask_tab:
+    with st.popover("＋"):
+        st.caption("Add a document to this knowledge base")
+        uploaded = st.file_uploader(
+            "Choose a document",
+            type=["pdf", "txt", "docx", "html", "md", "pptx"],
+            key="ask_upload_file",
+        )
+        if uploaded and st.button("Upload and index", type="primary", key="ask_upload_button"):
+            with st.spinner("Saving, extracting, chunking, embedding, and indexing..."):
+                upload_result = request_json(
+                    "POST",
+                    "/v1/ingest",
+                    files={"file": (uploaded.name, uploaded.getvalue(), uploaded.type)},
+                )
+            if upload_result:
+                st.success(f"Indexed {upload_result['filename']}")
+                st.json(upload_result.get("result", {}))
+
     question = st.text_area("Question", height=100, key="ask_question")
     if st.button("Ask", type="primary", key="ask_button", disabled=not question.strip()):
         with st.spinner("Searching documents and generating a cited answer..."):
@@ -122,19 +140,3 @@ with documents_tab:
             st.dataframe(result.get("documents", []), use_container_width=True)
     else:
         st.caption("Select Refresh document list to view indexed sources and chunk counts.")
-
-with upload_tab:
-    uploaded = st.file_uploader(
-        "Choose a document",
-        type=["pdf", "txt", "docx", "html", "md", "pptx"],
-    )
-    if uploaded and st.button("Upload and index", type="primary"):
-        with st.spinner("Saving, extracting, chunking, embedding, and indexing..."):
-            result = request_json(
-                "POST",
-                "/v1/ingest",
-                files={"file": (uploaded.name, uploaded.getvalue(), uploaded.type)},
-            )
-        if result:
-            st.success(f"Indexed {result['filename']}")
-            st.json(result.get("result", {}))
