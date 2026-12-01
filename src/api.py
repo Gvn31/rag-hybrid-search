@@ -50,6 +50,11 @@ ANSWER_CONFIDENCE = Histogram(
     "Confidence scores returned by successful answer requests.",
     buckets=(0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1),
 )
+ANSWER_OUTCOMES = Counter(
+    "rag_answer_outcomes_total",
+    "Answers classified by whether their evidence passed citation support checks.",
+    ("outcome",),
+)
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 RAW_DATA_DIR = Path(os.getenv("RAW_DATA_DIR", PROJECT_ROOT / "data" / "raw"))
 MAX_UPLOAD_BYTES = int(os.getenv("MAX_UPLOAD_BYTES", str(50 * 1024 * 1024)))
@@ -143,6 +148,8 @@ def ask(request: AskRequest):
             item["text"] = record.get("text", "") if record else ""
             sources.append(item)
         result["sources"] = sources
+        outcome = "supported" if result.get("is_supported") else "unsupported"
+        ANSWER_OUTCOMES.labels(outcome).inc()
         confidence = result.get("confidence_score")
         if isinstance(confidence, (int, float)) and 0 <= confidence <= 1:
             ANSWER_CONFIDENCE.observe(float(confidence))

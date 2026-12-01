@@ -4,14 +4,86 @@
   "tags": ["rag", "admin"],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "refresh": "15s",
   "time": {"from": "now-1h", "to": "now"},
   "panels": [
-    {"id": 1, "title": "API availability", "type": "stat", "gridPos": {"h": 5, "w": 6, "x": 0, "y": 0}, "targets": [{"expr": "up{job=\"rag-api\"}", "refId": "A"}], "options": {"reduceOptions": {"calcs": ["lastNotNull"]}}},
-    {"id": 2, "title": "Requests per second", "type": "timeseries", "gridPos": {"h": 8, "w": 9, "x": 6, "y": 0}, "targets": [{"expr": "sum(rate(rag_http_requests_total[5m]))", "refId": "A"}]},
-    {"id": 3, "title": "5xx error rate", "type": "timeseries", "gridPos": {"h": 8, "w": 9, "x": 15, "y": 0}, "targets": [{"expr": "sum(rate(rag_http_requests_total{status_code=~\"5..\"}[5m]))", "refId": "A"}]},
-    {"id": 4, "title": "API latency p95 (seconds)", "type": "timeseries", "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8}, "targets": [{"expr": "histogram_quantile(0.95, sum by (le) (rate(rag_http_request_duration_seconds_bucket[5m])))", "refId": "A"}]},
-    {"id": 5, "title": "Average answer confidence", "type": "timeseries", "gridPos": {"h": 8, "w": 12, "x": 12, "y": 8}, "targets": [{"expr": "sum(rate(rag_answer_confidence_score_sum[15m])) / sum(rate(rag_answer_confidence_score_count[15m]))", "refId": "A"}]}
+    {
+      "id": 1,
+      "title": "API availability",
+      "type": "stat",
+      "gridPos": {"h": 5, "w": 6, "x": 0, "y": 0},
+      "targets": [{"expr": "up{job=\"rag-api\"}", "refId": "A"}],
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"]}}
+    },
+    {
+      "id": 2,
+      "title": "Requests per second",
+      "type": "timeseries",
+      "gridPos": {"h": 8, "w": 9, "x": 6, "y": 0},
+      "targets": [{"expr": "sum(rate(rag_http_requests_total[5m]))", "refId": "A"}]
+    },
+    {
+      "id": 3,
+      "title": "5xx error rate",
+      "type": "timeseries",
+      "gridPos": {"h": 8, "w": 9, "x": 15, "y": 0},
+      "targets": [{"expr": "sum(rate(rag_http_requests_total{status_code=~\"5..\"}[5m]))", "refId": "A"}]
+    },
+    {
+      "id": 4,
+      "title": "Question latency p95 (seconds)",
+      "type": "timeseries",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8},
+      "targets": [{"expr": "histogram_quantile(0.95, sum by (le) (rate(rag_http_request_duration_seconds_bucket{route=\"/v1/ask\"}[5m])))", "refId": "A"}]
+    },
+    {
+      "id": 5,
+      "title": "Average answer confidence",
+      "type": "timeseries",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 8},
+      "targets": [{"expr": "sum(rate(rag_answer_confidence_score_sum[15m])) / sum(rate(rag_answer_confidence_score_count[15m]))", "refId": "A"}]
+    },
+    {
+      "id": 6,
+      "title": "Question requests",
+      "type": "stat",
+      "gridPos": {"h": 5, "w": 8, "x": 0, "y": 16},
+      "targets": [{"expr": "sum(increase(rag_http_requests_total{route=\"/v1/ask\"}[1h]))", "refId": "A"}],
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"]}}
+    },
+    {
+      "id": 7,
+      "title": "Evidence-supported answers",
+      "type": "stat",
+      "gridPos": {"h": 5, "w": 8, "x": 8, "y": 16},
+      "targets": [{"expr": "sum(increase(rag_answer_outcomes_total{outcome=\"supported\"}[1h]))", "refId": "A"}],
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"]}}
+    },
+    {
+      "id": 8,
+      "title": "Unsupported / abstained answers",
+      "type": "stat",
+      "gridPos": {"h": 5, "w": 8, "x": 16, "y": 16},
+      "targets": [{"expr": "sum(increase(rag_answer_outcomes_total{outcome=\"unsupported\"}[1h]))", "refId": "A"}],
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"]}}
+    },
+    {
+      "id": 9,
+      "title": "Answer outcome distribution",
+      "type": "timeseries",
+      "gridPos": {"h": 8, "w": 24, "x": 0, "y": 21},
+      "targets": [
+        {"expr": "sum by (outcome) (rate(rag_answer_outcomes_total[5m]))", "legendFormat": "{{outcome}}", "refId": "A"}
+      ]
+    },
+    {
+      "id": 10,
+      "title": "Last Ollama call status",
+      "type": "stat",
+      "gridPos": {"h": 5, "w": 8, "x": 0, "y": 29},
+      "targets": [{"expr": "rag_ollama_last_call_success", "refId": "A"}],
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"]}}
+    }
   ]
 }

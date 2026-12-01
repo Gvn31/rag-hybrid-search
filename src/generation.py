@@ -3,6 +3,7 @@ import os
 import re
 import requests
 from decimal import Decimal, InvalidOperation
+from prometheus_client import Gauge
 
 from src.config import (
     ANSWER_MAX_TOKENS,
@@ -13,6 +14,12 @@ from src.config import (
 from src.logger import logger
 from src.exception import RAGPipelineException
 from src.citations import extract_citation_ids, process_citations
+
+
+OLLAMA_LAST_CALL_SUCCESS = Gauge(
+    "rag_ollama_last_call_success",
+    "Whether the most recent Ollama chat call returned a usable answer.",
+)
 
 
 # Extract the original chunk ID from a retrieved chunk.
@@ -347,6 +354,7 @@ def _ollama_chat_with_retry(
             )
 
             if answer and not truncated:
+                OLLAMA_LAST_CALL_SUCCESS.set(1)
                 return answer
 
             if answer and truncated:
@@ -389,8 +397,10 @@ def _ollama_chat_with_retry(
         logger.warning(
             "Returning the last non-empty Ollama response after output-limit retries."
         )
+        OLLAMA_LAST_CALL_SUCCESS.set(1)
         return last_partial_answer
 
+    OLLAMA_LAST_CALL_SUCCESS.set(0)
     return ""
 
 
