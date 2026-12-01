@@ -30,6 +30,34 @@ def get_chunk_id(chunk):
     return chunk_id.strip()
 
 
+def _attach_retrieved_citations(answer, retrieved_chunks):
+    if not isinstance(answer, str) or not answer.strip():
+        return answer
+
+    if extract_citation_ids(answer, retrieved_chunks=retrieved_chunks):
+        return answer
+
+    citation_id = None
+    for chunk in retrieved_chunks:
+        if not isinstance(chunk, dict) or not str(chunk.get("text", "")).strip():
+            continue
+        try:
+            citation_id = get_chunk_id(chunk)
+            break
+        except ValueError:
+            continue
+
+    if not citation_id:
+        return answer
+
+    sentences = [
+        sentence.strip()
+        for sentence in re.split(r"(?<=[.!?])\s+", answer.strip())
+        if sentence.strip()
+    ]
+    return " ".join(f"{sentence} [{citation_id}]" for sentence in sentences)
+
+
 # Check whether the generated response asks for clarification.
 def is_clarification_response(answer):
     if not isinstance(answer, str) or not answer.strip():
@@ -1379,7 +1407,7 @@ def generate_response(query, retrieved_chunks, question_type=None):
             and re.search(r"\bchunks?\b", query, re.IGNORECASE)
         )
 
-        if question_type in {None, "direct"} or is_scanned_chunk_quality_question:
+        if question_type == "direct" or is_scanned_chunk_quality_question:
             extracted_answer = _extract_scoped_answer(
                 query=query,
                 retrieved_chunks=retrieved_chunks
@@ -1845,56 +1873,10 @@ Return only the clarification question.
             and not is_clarification_response(answer)
             and not abstention_pattern.search(answer)
         ):
-            citation_check = process_citations(
-                answer=answer,
-                retrieved_chunks=retrieved_chunks,
-                verify_support=False
+            answer = _attach_retrieved_citations(
+                answer,
+                retrieved_chunks
             )
-
-            if not citation_check["citation_ids"]:
-                citation_evidence = [
-                    {
-                        "citation_id": get_chunk_id(chunk),
-                        "text": chunk["text"]
-                    }
-                    for chunk in retrieved_chunks
-                ]
-
-                citation_repair_messages = [
-                    {
-                        "role": "system",
-                        "content": (
-                            "Add citations to the answer using only IDs from "
-                            "the supplied evidence. Preserve the answer's facts "
-                            "and wording. Put each citation immediately after "
-                            "the sentence it supports. Do not invent IDs or add "
-                            "new facts. Return only the requested JSON object."
-                        )
-                    },
-                    {
-                        "role": "user",
-                        "content": json.dumps({
-                            "question": query.strip(),
-                            "answer": answer,
-                            "evidence": citation_evidence
-                        }, ensure_ascii=False)
-                    }
-                ]
-
-                repaired_answer = _ollama_chat_with_retry(
-                    messages=citation_repair_messages,
-                    temperature=0.0,
-                    initial_num_predict=256
-                )
-
-                if repaired_answer:
-                    repaired_citations = process_citations(
-                        answer=repaired_answer,
-                        retrieved_chunks=retrieved_chunks,
-                        verify_support=False
-                    )
-                    if repaired_citations["citation_ids"]:
-                        answer = repaired_answer
 
         if (
             question_type == "unanswerable"

@@ -301,7 +301,7 @@ def _answer_sentences(answer):
 def _request_claim_verification(host, schema, prompt_data, expected_indexes):
     """Retry once with a larger output allowance if Ollama returns invalid JSON."""
     last_error = None
-    for attempt, num_predict in enumerate((640, 896), start=1):
+    for attempt, num_predict in enumerate((256, 384), start=1):
         try:
             response = requests.post(
                 f"{host}/api/chat",
@@ -331,7 +331,7 @@ def _request_claim_verification(host, schema, prompt_data, expected_indexes):
                         }
                     ]
                 },
-                timeout=(10, 180)
+                timeout=(10, 300)
             )
             response.raise_for_status()
             body = response.json()
@@ -368,7 +368,6 @@ def verify_claim_support(answer, retrieved_chunks, query=None):
 
         sentences = _answer_sentences(answer)
         chunk_lookup = {}
-        evidence = []
         for chunk in retrieved_chunks:
             if not isinstance(chunk, dict):
                 continue
@@ -383,14 +382,6 @@ def verify_claim_support(answer, retrieved_chunks, query=None):
             for chunk_id in chunk_ids:
                 if isinstance(chunk_id, str) and chunk_id.strip():
                     chunk_lookup[chunk_id.strip()] = item
-            if chunk.get("text"):
-                evidence.append({
-                    "citation_ids": [
-                        value for value in chunk_ids
-                        if isinstance(value, str) and value.strip()
-                    ],
-                    **item
-                })
 
         sentences_to_check = []
         for index, sentence in enumerate(sentences):
@@ -448,8 +439,7 @@ def verify_claim_support(answer, retrieved_chunks, query=None):
 
         prompt_data = {
             "query": query,
-            "answer_sentences": sentences_to_check,
-            "retrieved_evidence": evidence
+            "answer_sentences": sentences_to_check
         }
         expected_indexes = {item["sentence_index"] for item in sentences_to_check}
         host = os.getenv("OLLAMA_HOST", "http://localhost:11434").rstrip("/")

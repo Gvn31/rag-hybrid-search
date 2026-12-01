@@ -6,7 +6,7 @@ import streamlit as st
 
 
 API_URL = os.getenv("RAG_API_URL", "http://localhost:8000").rstrip("/")
-TIMEOUT = 300
+TIMEOUT = 600
 
 st.set_page_config(page_title="Hybrid RAG", page_icon="🔎", layout="wide")
 st.title("Hybrid RAG Document Assistant")
