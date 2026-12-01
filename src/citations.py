@@ -5,7 +5,7 @@ import re
 
 import requests
 
-from src.config import LLM_MODEL
+from src.config import LLM_MODEL, OLLAMA_KEEP_ALIVE
 from src.logger import logger
 from src.exception import RAGPipelineException
 
@@ -307,6 +307,7 @@ def _request_claim_verification(host, schema, prompt_data, expected_indexes):
                 f"{host}/api/chat",
                 json={
                     "model": LLM_MODEL,
+                    "keep_alive": OLLAMA_KEEP_ALIVE,
                     "stream": False,
                     "think": False,
                     "format": schema,

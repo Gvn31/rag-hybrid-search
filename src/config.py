@@ -49,8 +49,10 @@ DENSE_WEIGHT=0.7  # Weight for dense retrieval (Chroma)
 SPARSE_WEIGHT=0.3  # Weight for sparse retrieval (BM25)
 
 RERANKER_MODEL = "cross-encoder/ms-marco-MiniLM-L-6-v2" #reranking model
-RERANK_TOP_K = 5 #rerank top k documents
+RERANK_TOP_K = int(os.getenv("RERANK_TOP_K", "5"))
 
 
 #generation configuration
 LLM_MODEL=os.getenv("LLM_MODEL","qwen3:4b")
+ANSWER_MAX_TOKENS = int(os.getenv("ANSWER_MAX_TOKENS", "300"))
+OLLAMA_KEEP_ALIVE = os.getenv("OLLAMA_KEEP_ALIVE", "30m")

@@ -16,6 +16,7 @@ services:
     environment:
       OLLAMA_NUM_PARALLEL: "1"
       OLLAMA_MAX_LOADED_MODELS: "1"
+      OLLAMA_KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE:-30m}
     restart: unless-stopped
 
   api:
@@ -25,7 +26,10 @@ services:
       CHROMA_HOST: chroma
       CHROMA_PORT: "8000"
       OLLAMA_HOST: http://ollama:11434
+      OLLAMA_KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE:-30m}
       LLM_MODEL: ${LLM_MODEL:-qwen3:4b}
+      ANSWER_MAX_TOKENS: ${ANSWER_MAX_TOKENS:-300}
+      RERANK_TOP_K: ${RERANK_TOP_K:-5}
       AWS_REGION: ${AWS_REGION}
       S3_BUCKET_NAME: ${S3_BUCKET_NAME}
       S3_RAW_PREFIX: raw/

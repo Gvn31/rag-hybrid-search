@@ -4,7 +4,12 @@ import re
 import requests
 from decimal import Decimal, InvalidOperation
 
-from src.config import LLM_MODEL, RERANK_TOP_K
+from src.config import (
+    ANSWER_MAX_TOKENS,
+    LLM_MODEL,
+    OLLAMA_KEEP_ALIVE,
+    RERANK_TOP_K
+)
 from src.logger import logger
 from src.exception import RAGPipelineException
 from src.citations import extract_citation_ids, process_citations
@@ -251,7 +256,7 @@ def _ollama_chat_with_retry(
 
 
     # Keep the generation output within a reasonable limit.
-    first_budget = max(256, int(initial_num_predict))
+    first_budget = max(128, int(initial_num_predict))
 
     # Retry with a slightly larger budget, not thousands of tokens.
     output_budgets = (
@@ -285,6 +290,7 @@ def _ollama_chat_with_retry(
 
             payload = {
                 "model": LLM_MODEL,
+                "keep_alive": OLLAMA_KEEP_ALIVE,
                 "messages": attempt_messages,
                 "think": False,
                 "format": {
@@ -1700,7 +1706,7 @@ Do not omit necessary reasoning.
         answer = _ollama_chat_with_retry(
             messages=generation_messages,
             temperature=0.0,
-            initial_num_predict=512
+            initial_num_predict=ANSWER_MAX_TOKENS
         )
 
         # Return a safe fallback if the model produces no final answer.
