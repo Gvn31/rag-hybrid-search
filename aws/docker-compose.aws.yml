@@ -116,6 +116,24 @@ services:
       - ollama
     restart: "no"
 
+  seed:
+    image: ${ECR_IMAGE_URI:?Set ECR_IMAGE_URI in .env}
+    profiles:
+      - tools
+    command: python scripts/seed_sample_data.py
+    environment:
+      CHROMA_HOST: chroma
+      CHROMA_PORT: "8000"
+      TESSERACT_CMD: /usr/bin/tesseract
+    volumes:
+      - ./storage/bm25:/app/storage/bm25
+      - ./data/evaluation/exports:/app/data/evaluation/exports
+      - ./logs:/app/logs
+      - huggingface_cache:/root/.cache/huggingface
+    depends_on:
+      - chroma
+    restart: "no"
+
 volumes:
   ollama_data:
   prometheus_data:

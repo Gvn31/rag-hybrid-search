@@ -90,6 +90,26 @@ with ask_tab:
             confidence = result.get("confidence_score")
             if confidence is not None:
                 st.metric("Confidence", f"{float(confidence):.1%}")
+            confidence_components = result.get("confidence_components") or {}
+            if confidence_components:
+                st.subheader("Confidence breakdown")
+                component_labels = (
+                    ("Retrieval relevance", "retrieval_relevance"),
+                    ("Citation coverage", "citation_coverage"),
+                    ("Answer completeness", "answer_completeness"),
+                    ("Composite confidence", "composite"),
+                )
+                component_columns = st.columns(len(component_labels))
+                for column, (label, key) in zip(component_columns, component_labels):
+                    value = confidence_components.get(key)
+                    display_value = (
+                        f"{value:.1%}"
+                        if isinstance(value, (int, float))
+                        and not isinstance(value, bool)
+                        and 0 <= value <= 1
+                        else "N/A"
+                    )
+                    column.metric(label, display_value)
             st.caption(
                 f"Citation accuracy: {result.get('citation_accuracy', 'N/A')} · "
                 f"Answer completeness: {result.get('answer_completeness', 'N/A')} · "

@@ -1,0 +1,13 @@
+Northstar Notes sample FAQ
+
+Q: Can a viewer edit a note?
+A: No. Viewers can read and search notes. Editors can create and update notes.
+
+Q: How long can a deleted note be recovered?
+A: A deleted note stays in the recovery area for 30 days, then it is permanently removed.
+
+Q: How long does support take to reply?
+A: Support replies within one business day, Monday through Friday.
+
+Q: Who can export workspace notes?
+A: Workspace owners can export notes as Markdown from Settings > Export.

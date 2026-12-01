@@ -3,11 +3,12 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
 ARCHIVE_PATH = Path(os.environ.get("TEMP", "/tmp")) / "rag-hybrid-source.zip"
 INCLUDE_PATHS = (
     Path("src"),
     Path("scripts"),
+    Path("data/sample_corpus"),
     Path("requirements.txt"),
     Path("Dockerfile"),
     Path(".dockerignore"),
