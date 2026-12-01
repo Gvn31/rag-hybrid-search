@@ -73,21 +73,23 @@ services:
     restart: unless-stopped
 
   grafana:
-    image:  grafana/grafana:13.2.7
+    image: grafana/grafana:13.2.7
     environment:
       GF_SECURITY_ADMIN_USER: admin
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
       GF_USERS_ALLOW_SIGN_UP: "false"
     volumes:
       - grafana_data:/var/lib/grafana
-      - ./aws/grafana-datasource.yml:/etc/grafana/provisioning/datasources/prometheus.yml:ro
-      - ./aws/grafana-dashboard-provider.yml:/etc/grafana/provisioning/dashboards/provider.yml:ro
-      - ./aws/rag-admin-overview.json:/var/lib/grafana/dashboards/rag-admin-overview.json:ro
+      - ./grafana-datasource.yml:/etc/grafana/provisioning/datasources/prometheus.yml:ro
+      - ./grafana-dashboard-provider.yml:/etc/grafana/provisioning/dashboards/provider.yml:ro
+      - ./rag-admin-overview.json:/var/lib/grafana/dashboards/rag-admin-overview.json:ro
     ports:
       - "3000:3000"
     depends_on:
       - prometheus
     restart: unless-stopped
+    
+
   indexer:
     image: ${ECR_IMAGE_URI:?Set ECR_IMAGE_URI in .env}
     profiles:
