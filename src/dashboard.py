@@ -1,4 +1,5 @@
 import os
+import re
 
 import requests
 import streamlit as st
@@ -26,6 +27,22 @@ def request_json(method, endpoint, **kwargs):
         detail = getattr(getattr(exc, "response", None), "text", "")
         st.error(f"API request failed: {detail or exc}")
         return None
+
+
+def format_answer_citations(answer, citations):
+    if not isinstance(answer, str):
+        return ""
+
+    formatted = answer
+    for index, citation in enumerate(citations, start=1):
+        chunk_id = citation.get("chunk_id") if isinstance(citation, dict) else None
+        if isinstance(chunk_id, str) and chunk_id:
+            formatted = re.sub(
+                rf"\[{re.escape(chunk_id)}\]",
+                f"[{index}]",
+                formatted,
+            )
+    return formatted
 
 
 ask_tab, compare_tab, documents_tab = st.tabs(
@@ -57,7 +74,19 @@ with ask_tab:
             result = request_json("POST", "/v1/ask", json={"query": question})
         if result:
             st.session_state.pop("selected_citation_chunk_id", None)
-            st.markdown(result.get("answer", ""))
+            supported = result.get("is_supported") is True
+            if supported:
+                st.markdown(
+                    format_answer_citations(
+                        result.get("answer", ""),
+                        result.get("citations", []),
+                    )
+                )
+            else:
+                st.info(
+                    "I don't know. The supplied documents don't provide enough "
+                    "evidence to answer this reliably."
+                )
             confidence = result.get("confidence_score")
             if confidence is not None:
                 st.metric("Confidence", f"{float(confidence):.1%}")

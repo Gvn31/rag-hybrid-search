@@ -698,10 +698,15 @@ def validate_answer_support(
             raise ValueError("Answer must be a non-empty string")
 
         if claim_results is not None:
+            if claim_results.get("available") is not True:
+                return False
+
             factual_sentences = [
                 item for item in claim_results.get("sentence_results", [])
                 if item.get("is_factual") is True
             ]
+            if not factual_sentences:
+                return False
             return all(item.get("supported") is True for item in factual_sentences)
 
         if not retrieved_chunks or not verification_results:
@@ -781,6 +786,17 @@ def process_citations(
             retrieved_chunks=retrieved_chunks,
             claim_results=claim_results
         )
+
+        if verify_support and not supported:
+            logger.warning(
+                "Generated answer was not supported by verified evidence; returning an abstention."
+            )
+            answer = (
+                "I don't know. The supplied documents don't provide enough "
+                "evidence to answer this reliably."
+            )
+            citation_ids = []
+            sources = []
 
         return {
             "answer": answer,
