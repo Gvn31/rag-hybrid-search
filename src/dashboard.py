@@ -71,83 +71,90 @@ with ask_tab:
     question = st.text_area("Question", height=100, key="ask_question")
     if st.button("Ask", type="primary", key="ask_button", disabled=not question.strip()):
         with st.spinner("Searching documents and generating a cited answer..."):
-            result = request_json("POST", "/v1/ask", json={"query": question})
-        if result:
+            answer_result = request_json("POST", "/v1/ask", json={"query": question})
+        if answer_result:
             st.session_state.pop("selected_citation_chunk_id", None)
-            supported = result.get("is_supported") is True
-            if supported:
-                st.markdown(
-                    format_answer_citations(
-                        result.get("answer", ""),
-                        result.get("citations", []),
-                    )
+            st.session_state["last_ask_result"] = answer_result
+
+    # Keep the last response in session state so citation clicks do not erase it.
+    result = st.session_state.get("last_ask_result")
+    if result:
+        supported = result.get("is_supported") is True
+        if supported:
+            st.markdown(
+                format_answer_citations(
+                    result.get("answer", ""),
+                    result.get("citations", []),
                 )
-            else:
-                st.info(
-                    "I don't know. The supplied documents don't provide enough "
-                    "evidence to answer this reliably."
-                )
-            confidence = result.get("confidence_score")
-            if confidence is not None:
-                st.metric("Confidence", f"{float(confidence):.1%}")
-            confidence_components = result.get("confidence_components") or {}
-            if confidence_components:
-                st.subheader("Confidence breakdown")
-                component_labels = (
-                    ("Retrieval relevance", "retrieval_relevance"),
-                    ("Citation coverage", "citation_coverage"),
-                    ("Answer completeness", "answer_completeness"),
-                    ("Composite confidence", "composite"),
-                )
-                component_columns = st.columns(len(component_labels))
-                for column, (label, key) in zip(component_columns, component_labels):
-                    value = confidence_components.get(key)
-                    display_value = (
-                        f"{value:.1%}"
-                        if isinstance(value, (int, float))
-                        and not isinstance(value, bool)
-                        and 0 <= value <= 1
-                        else "N/A"
-                    )
-                    column.metric(label, display_value)
-            st.caption(
-                f"Citation accuracy: {result.get('citation_accuracy', 'N/A')} · "
-                f"Answer completeness: {result.get('answer_completeness', 'N/A')} · "
-                f"Supported: {result.get('is_supported', 'N/A')}"
             )
-            sources = result.get("sources", [])
-            citations = result.get("citations", [])
-            if citations:
-                st.subheader("Citations")
-                citation_cols = st.columns(min(4, len(citations)))
-                for index, citation in enumerate(citations):
-                    source = citation.get("source") or "Source"
-                    chunk_id = citation.get("chunk_id", "")
-                    if citation_cols[index % len(citation_cols)].button(
-                        f"[{index + 1}] {source}",
-                        key=f"citation-{index}-{chunk_id}",
-                    ):
-                        st.session_state["selected_citation_chunk_id"] = chunk_id
-            if sources:
-                st.subheader("Retrieved source chunks")
-                for index, source in enumerate(sources, start=1):
-                    metadata = source.get("metadata") or {}
-                    title = metadata.get("source", "Source")
-                    page = metadata.get("page_number") or metadata.get("slide_number")
-                    suffix = f" · page/slide {page}" if page else ""
-                    with st.expander(f"[{index}] {title}{suffix}"):
-                        st.write(source.get("text") or "Text unavailable in the BM25 index.")
-                        st.caption(f"Chunk: {source.get('chunk_id', 'unknown')}")
-            selected_id = st.session_state.get("selected_citation_chunk_id")
-            selected_source = next(
-                (item for item in sources if item.get("chunk_id") == selected_id),
-                None,
+        else:
+            st.info(
+                "I don't know. The supplied documents don't provide enough "
+                "evidence to answer this reliably."
             )
-            if selected_source:
-                st.info(
-                    f"Citation source: {selected_source.get('metadata', {}).get('source', 'Source')}"
+        confidence = result.get("confidence_score")
+        if confidence is not None:
+            st.metric("Confidence", f"{float(confidence):.1%}")
+        confidence_components = result.get("confidence_components") or {}
+        if confidence_components:
+            st.subheader("Confidence breakdown")
+            component_labels = (
+                ("Retrieval relevance", "retrieval_relevance"),
+                ("Citation coverage", "citation_coverage"),
+                ("Answer completeness", "answer_completeness"),
+                ("Composite confidence", "composite"),
+            )
+            component_columns = st.columns(len(component_labels))
+            for column, (label, key) in zip(component_columns, component_labels):
+                value = confidence_components.get(key)
+                display_value = (
+                    f"{value:.1%}"
+                    if isinstance(value, (int, float))
+                    and not isinstance(value, bool)
+                    and 0 <= value <= 1
+                    else "N/A"
                 )
-                st.write(selected_source.get("text") or "Source text unavailable.")
+                column.metric(label, display_value)
+        st.caption(
+            f"Citation accuracy: {result.get('citation_accuracy', 'N/A')} · "
+            f"Answer completeness: {result.get('answer_completeness', 'N/A')} · "
+            f"Supported: {result.get('is_supported', 'N/A')}"
+        )
+        sources = result.get("sources", [])
+        citations = result.get("citations", [])
+        if citations:
+            st.subheader("Citations")
+            citation_cols = st.columns(min(4, len(citations)))
+            for index, citation in enumerate(citations):
+                source = citation.get("source") or "Source"
+                chunk_id = citation.get("chunk_id", "")
+                if citation_cols[index % len(citation_cols)].button(
+                    f"[{index + 1}] {source}",
+                    key=f"citation-{index}-{chunk_id}",
+                ):
+                    st.session_state["selected_citation_chunk_id"] = chunk_id
+        selected_id = st.session_state.get("selected_citation_chunk_id")
+        selected_source = next(
+            (item for item in sources if item.get("chunk_id") == selected_id),
+            None,
+        )
+        if selected_source:
+            source_metadata = selected_source.get("metadata") or {}
+            source_name = source_metadata.get("source", "Source")
+            source_page = source_metadata.get("page_number") or source_metadata.get("slide_number")
+            page_label = f" · page/slide {source_page}" if source_page else ""
+            st.success(f"Selected citation: {source_name}{page_label}")
+            st.write(selected_source.get("text") or "Source text unavailable.")
+        if sources:
+            st.subheader("Retrieved source chunks")
+            for index, source in enumerate(sources, start=1):
+                metadata = source.get("metadata") or {}
+                title = metadata.get("source", "Source")
+                page = metadata.get("page_number") or metadata.get("slide_number")
+                suffix = f" · page/slide {page}" if page else ""
+                with st.expander(f"[{index}] {title}{suffix}"):
+                    st.write(source.get("text") or "Text unavailable in the BM25 index.")
+                    st.caption(f"Chunk: {source.get('chunk_id', 'unknown')}")
 
 with compare_tab:
     comparison_question = st.text_area("Question to compare", height=100, key="compare_question")
