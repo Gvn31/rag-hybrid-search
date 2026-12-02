@@ -13,7 +13,6 @@ This repository contains the ingestion and indexing pipeline, FastAPI service, S
 - [Run locally](#run-locally)
 - [Use the application](#use-the-application)
 - [API reference](#api-reference)
-- [Evaluation](#evaluation)
 - [AWS deployment](#aws-deployment)
 - [Monitoring](#monitoring)
 - [Repository structure](#repository-structure)
