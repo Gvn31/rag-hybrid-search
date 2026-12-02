@@ -284,15 +284,7 @@ The answer response includes the answer text, source citations, retrieved source
 
 The repository includes a 63-question dataset: 44 direct questions, 6 multi-hop questions, 6 ambiguous questions, and 7 unanswerable questions. Evaluation code measures answer match, faithfulness, retrieval, citation accuracy/coverage, completeness, and confidence-related measures.
 
-Saved reports compare fixed-size, recursive, and semantic chunking. The results below are from the stored evaluation runs, not a promise of performance on every corpus:
-
-| Chunking strategy | Answer token F1 | Source recall@k | Citation accuracy | LLM-judge faithfulness |
-|---|---:|---:|---:|---:|
-| Fixed-size | 0.6676 | 1.0000 | 0.9783 | 1.0000 |
-| Recursive | 0.6582 | 1.0000 | 1.0000 | 0.9900 |
-| Semantic | 0.4249 | 0.9732 | 0.9200 | 0.8000 |
-
-Answer token F1 measures overlap with expected answers; it is not the same as a human-rated overall accuracy score. Source recall is used for comparing chunking strategies because changing chunk boundaries changes chunk IDs. In these saved results, recursive performed nearly as well as fixed-size on answer F1 and had the highest citation accuracy. Semantic chunking scored lower on this dataset.
+Saved reports compare fixed-size, recursive, and semantic chunking.
 
 ### Re-run the comparison
 
